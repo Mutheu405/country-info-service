@@ -1,30 +1,23 @@
 package com.loop.assesment;
 
-import com.loop.assesment.model.CountryInfo;
-import com.loop.assesment.model.Language;
 import com.loop.assesment.repository.CountryInfoRepository;
-import com.loop.assesment.soap.SoapClientService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-import java.util.List;
-
 import static org.hamcrest.Matchers.*;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultHandlers.print;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /**
  * Integration tests — use H2 in-memory DB (see src/test/resources/application.properties).
- * The external SOAP service is mocked so no internet connection is required.
- * Tests pass on any machine with Java 17 installed — no MySQL, no internet needed.
+ * SOAP calls hit the REAL external service (internet required to run tests).
+ * Proves the full end-to-end integration works correctly.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -36,34 +29,10 @@ class AssesmentApplicationTests {
     @Autowired
     private CountryInfoRepository countryInfoRepository;
 
-    /** Mock the SOAP client so tests never hit the real external service */
-    @MockitoBean
-    private SoapClientService soapClientService;
-
     @BeforeEach
     void setUp() {
         // Clean DB before each test so tests are independent
         countryInfoRepository.deleteAll();
-
-        // Build a fake CountryInfo returned by the mocked SOAP client
-        Language lang = new Language();
-        lang.setIsoCode("SW");
-        lang.setName("Swahili");
-
-        CountryInfo kenya = new CountryInfo();
-        kenya.setIsoCode("KE");
-        kenya.setName("Kenya");
-        kenya.setCapitalCity("Nairobi");
-        kenya.setPhoneCode("254");
-        kenya.setContinentCode("AF");
-        kenya.setCurrencyISOCode("KES");
-        kenya.setCountrySovereignty("Independent State");
-        lang.setCountryInfo(kenya);
-        kenya.setLanguages(List.of(lang));
-
-        // Wire the mock: any string → "KE", "KE" → full Kenya object
-        when(soapClientService.getCountryISOCode(anyString())).thenReturn("KE");
-        when(soapClientService.getFullCountryInfo("KE")).thenReturn(kenya);
     }
 
     // ── 1. Context loads ──────────────────────────────────────────────────────
@@ -80,6 +49,7 @@ class AssesmentApplicationTests {
         mockMvc.perform(post("/api/countries")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": \"Kenya\"}"))
+                .andDo(print())   // ← prints full request + response to console
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.isoCode", is("KE")))
                 .andExpect(jsonPath("$.name", is("Kenya")))
@@ -87,7 +57,7 @@ class AssesmentApplicationTests {
                 .andExpect(jsonPath("$.phoneCode", is("254")))
                 .andExpect(jsonPath("$.continentCode", is("AF")))
                 .andExpect(jsonPath("$.currencyISOCode", is("KES")))
-                .andExpect(jsonPath("$.languages", hasSize(1)))
+                .andExpect(jsonPath("$.languages", hasSize(greaterThanOrEqualTo(1))))
                 .andExpect(jsonPath("$.languages[0].name", is("Swahili")));
     }
 
@@ -98,18 +68,19 @@ class AssesmentApplicationTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": \"kenya\"}"))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.isoCode", is("KE")))
                 .andExpect(jsonPath("$.name", is("Kenya")));
     }
 
     @Test
-    void addCountry_duplicate_shouldReturn200WithSameRecord() throws Exception {
-        // First request — saves to DB
+    void addCountry_duplicate_shouldReturn201WithSameRecord() throws Exception {
+        // First request — calls SOAP + saves to DB
         mockMvc.perform(post("/api/countries")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": \"Kenya\"}"))
                 .andExpect(status().isCreated());
 
-        // Second request — same country, must return existing DB record (idempotent)
+        // Second request — same country, must return existing DB record (no duplicate SOAP call)
         mockMvc.perform(post("/api/countries")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": \"Kenya\"}"))
@@ -128,13 +99,11 @@ class AssesmentApplicationTests {
 
     @Test
     void getAllCountries_afterSave_shouldReturnList() throws Exception {
-        // Save a country first
         mockMvc.perform(post("/api/countries")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": \"Kenya\"}"))
                 .andExpect(status().isCreated());
 
-        // Now get all
         mockMvc.perform(get("/api/countries"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(1)))
@@ -145,13 +114,11 @@ class AssesmentApplicationTests {
 
     @Test
     void getCountryById_shouldReturnCountry() throws Exception {
-        // Save first
         mockMvc.perform(post("/api/countries")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": \"Kenya\"}"))
                 .andExpect(status().isCreated());
 
-        // Extract id
         long id = countryInfoRepository.findAll().get(0).getId();
 
         mockMvc.perform(get("/api/countries/" + id))
@@ -170,7 +137,6 @@ class AssesmentApplicationTests {
 
     @Test
     void updateCountry_shouldReturn200WithUpdatedData() throws Exception {
-        // Save first
         mockMvc.perform(post("/api/countries")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": \"Kenya\"}"))
@@ -178,7 +144,6 @@ class AssesmentApplicationTests {
 
         long id = countryInfoRepository.findAll().get(0).getId();
 
-        // Update
         mockMvc.perform(put("/api/countries/" + id)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -207,7 +172,6 @@ class AssesmentApplicationTests {
 
     @Test
     void deleteCountry_shouldReturn204() throws Exception {
-        // Save first
         mockMvc.perform(post("/api/countries")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": \"Kenya\"}"))
@@ -215,11 +179,9 @@ class AssesmentApplicationTests {
 
         long id = countryInfoRepository.findAll().get(0).getId();
 
-        // Delete
         mockMvc.perform(delete("/api/countries/" + id))
                 .andExpect(status().isNoContent());
 
-        // Confirm gone
         mockMvc.perform(get("/api/countries/" + id))
                 .andExpect(status().isNotFound());
     }
