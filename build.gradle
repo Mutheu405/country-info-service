@@ -1,0 +1,46 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '3.4.5'
+    id 'io.spring.dependency-management' version '1.1.7'
+}
+
+group = 'com.loop'
+version = '0.0.1-SNAPSHOT'
+description = 'Assesment'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // Core web + JPA + MySQL
+    implementation 'org.springframework.boot:spring-boot-starter-web'
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    runtimeOnly 'com.mysql:mysql-connector-j'
+
+    // Actuator – health checks, metrics, liveness/readiness probes (required by K8s)
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+
+    // Retry + AOP – @Retryable on SOAP calls
+    implementation 'org.springframework.retry:spring-retry'
+    implementation 'org.springframework.boot:spring-boot-starter-aop'
+
+    // Cache – @Cacheable on SOAP calls to reduce repeated requests
+    implementation 'org.springframework.boot:spring-boot-starter-cache'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    // H2 in-memory database — used ONLY during tests so no MySQL needed on any machine
+    testRuntimeOnly 'com.h2database:h2'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}
