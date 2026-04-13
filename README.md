@@ -1,5 +1,16 @@
 # Country Info Service — Spring Boot + SOAP + MySQL
 
+## ⚡ Quick Start (for reviewers)
+```bash
+# 1. Run tests — no MySQL or internet needed (uses H2 in-memory DB)
+.\gradlew test
+
+# 2. Run the app — requires MySQL running + internet connection
+.\gradlew bootRun
+```
+> **MySQL password:** Default is `root`. If yours is different, update line 6 in:
+> `src/main/resources/application.properties` → `spring.datasource.password=YOUR_PASSWORD`
+
 ## System Design
 
 ```
